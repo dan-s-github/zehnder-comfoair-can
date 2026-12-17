@@ -3,7 +3,7 @@ name = "zehnder-comfoair-can"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
-    "esphome==2026.7.0",
+    "esphome==2026.12.1",
 ]
 
 [tool.uv]
