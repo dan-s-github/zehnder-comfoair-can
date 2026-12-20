@@ -1,6 +1,7 @@
 #pragma once
 
 #include <esphome.h>
+#include <cstring>
 
 using namespace esphome; // needed for ESP_LOGx to work
 using namespace esphome::canbus;
@@ -84,25 +85,38 @@ namespace zehnder_comfoair_q
             id(state_id).publish_state(to_string(state_value));
         }
 
-        template <class T>
-        static void publish_state(T state_id, const std::vector<uint8_t> can_message, bool is_unsigned = false)
+        // Read a little-endian value from the start of the payload. memcpy instead of a pointer cast: no
+        // alignment or strict-aliasing assumptions about where the container keeps its bytes. (ESP32 is little-endian.)
+        template <typename V, class Payload>
+        static V read_le_(const Payload &can_message)
+        {
+            V value;
+            std::memcpy(&value, &can_message[0], sizeof(V));
+            return value;
+        }
+
+        // Payload is taken by reference and as any byte container (std::vector<uint8_t>, or canbus::CanPayload
+        // from ESPHome 2026.12 on), so a received frame is not copied into a heap vector.
+        template <class T, class Payload,
+                  typename std::enable_if<!std::is_arithmetic<Payload>::value, bool>::type = true>
+        static void publish_state(T state_id, const Payload &can_message, bool is_unsigned = false)
         {
             switch (can_message.size())
             {
             case 1:
-                publish_state(state_id, *((uint8_t *)&can_message[0]));
+                publish_state(state_id, read_le_<uint8_t>(can_message));
                 break;
             case 2:
                 if (!is_unsigned)
-                    publish_state(state_id, *((int16_t *)&can_message[0]));
+                    publish_state(state_id, read_le_<int16_t>(can_message));
                 else
-                    publish_state(state_id, *((uint16_t *)&can_message[0]));
+                    publish_state(state_id, read_le_<uint16_t>(can_message));
                 break;
             case 4:
                 if (!is_unsigned)
-                    publish_state(state_id, *((int32_t *)&can_message[0]));
+                    publish_state(state_id, read_le_<int32_t>(can_message));
                 else
-                    publish_state(state_id, *((uint32_t *)&can_message[0]));
+                    publish_state(state_id, read_le_<uint32_t>(can_message));
                 break;
             default:
                 ESP_LOGW("comfoair", "Unable to infer type from can message size: %d", can_message.size());
@@ -110,9 +124,9 @@ namespace zehnder_comfoair_q
             }
         }
 
-        template <class T>
+        template <class T, class Payload>
         static __attribute((always_inline)) inline void publish_pdo_state(uint16_t pdo_id, T state_id, uint32_t can_id,
-                                                                          const std::vector<uint8_t> can_message, bool is_unsigned = false)
+                                                                          const Payload &can_message, bool is_unsigned = false)
         {
             if ((can_id & (0x3ff << 14)) == pdo_id << 14)
                 ZehnderComfoAirQ::publish_state(state_id, can_message, is_unsigned);
